@@ -94,6 +94,9 @@ Profiling `s3_5_spec8_full` during decode with `nsys profile --trace=cuda,osrt -
 | `s8_3_async_hcq8_off_spec10` | Async combo + `STRATA_HC_Q8=0` + `vram=128` (`4,160` slots) | 127.60 | 140.88 | 26.10 | 91.7% | 1,211.0 | 0 |
 | `champA_spec10_fast` (`P3`) | Full Wave 5C + Fast-Adapt + `--spec-min-p 0.05` + `HC_Q8=0` | **150.69** (cold!) | — | — | — | 1,212.8 | 0 (on ≤32K) |
 
+### Hardware Scope of These Defaults
+Sweeps 5-8 ran on single-GPU `sm_61`, RAM-resident, 6-worker native Linux hosts. `STRATA_SM61_PERF=1`, `STRATA_POOL_SPIN_US=200000` and `--adapt-every 1 --adapt-swaps 384` are not validated for 4-core CPUs, WSL2, disk streaming or multi-GPU split. There, set `STRATA_SM61_PERF=0` and keep the 6 pure-GPU decode flags (`STRATA_KQ_KQUANT_DP4A`, `STRATA_GR_DP4A_SM61`, `STRATA_CVEC_VEC4`, `STRATA_WAIT_BACKOFF_SM61`, `STRATA_SKIP_DEAD_PCIE_WAIT`, `STRATA_FUSE_WAIT=2`). See the README for the config/patch table and the bandwidth roofline (VRAM 484/256 GB/s, DDR4-3200 ~40 GB/s, DDR3-1600 ~15-20 GB/s, disk ~2-4 GB/s).
+
 ### Confirmed Regressions & Hard Limits (Do Not Enable)
 - **Wave 5B `A=4` non-EX accumulator (`iq_avx2_rows.inl`) & 3rd cacheline prefetch (`+pf+128`):** Reverted — caused ~15–20 tok/s regression on Zen 2 AVX2 due to YMM register pressure and prefetcher throttling.
 - **All 12 cores (`0-11`, `11` workers):** Dropped to `87.8 / 93.5 tok/s` due to cross-CCD Infinity Fabric contention (confirmed `5–6` workers pinned to `0-5` / `0-6` is optimal).

@@ -193,6 +193,53 @@ An optional, feature-flagged 4th patch (`sm61/patches/strata-sm61-turbo-opt.patc
 - **`--spec 0..6` sweep:** Strata's native IQ pack enforces `--spec >= 2`. `--spec 5` and `--spec 6` sit in the optimal window (`108.0–108.5 tok/s` on 7K `--batch 2` decode), while `--spec 2/3` lose ~25–30 tok/s.
 - **Quick usage:** Apply `sm61/patches/strata-sm61-turbo-opt.patch` after the base patches and serve with `sm61/run/qwen4-35b-sm61-turbo.json` (enables all 13 verified `sm_61` Turbo flags incl. `STRATA_MMQ_SWPIPE=1`, `STRATA_GDN_PIPE=1`, `STRATA_QSA_INT8_DP4A=1`). Full technical details, PTXAS/SASS audit gates, and roadmap are in [`sm61/docs/OPTIMIZATION-ROADMAP.md`](sm61/docs/OPTIMIZATION-ROADMAP.md).
 
+#### Which `sm61/run/` configs need the turbo patch?
+
+The turbo patch is optional for building, but several shipped configs assume it. The turbo-only env flags (`STRATA_KQ_KQUANT_DP4A`, `STRATA_GR_DP4A_SM61`, `STRATA_MMQ_SWPIPE`, `STRATA_GDN_PIPE`, `STRATA_QSA_INT8_DP4A`, ...) are implemented by that patch, so they do nothing on a stock build.
+
+| Config | Expects `strata-sm61-turbo-opt.patch`? | Turbo env flags |
+|---|---|---|
+| `qwen4-35b-sm61.json` | No, runs on the stock (port + IQ types) patches | none (14 `STRATA_*` vars) |
+| `qwen4-35b-sm61-turbo.json` | **Yes** | all 13 turbo flags |
+| `qwen4-35b-sm61-multiagent.json` | **Yes** | same turbo set (28 `STRATA_*` vars) |
+| `qwen4-35b-sm61-uncensored.json` | **Yes** | same turbo set |
+| `qwen4-35b-sm61-swift.json` | **Yes** | same turbo set |
+| `qwen4-35b-sm61-swift-uncensored.json` | **Yes** | same turbo set |
+
+If you build without the turbo patch, use `qwen4-35b-sm61.json`, or delete the turbo flags from the other configs. The patch also adds the built-in `STRATA_SM61_PERF` default profile. No shipped config sets that variable, because the patched engine enables it automatically on `sm_61`.
+
+#### Hardware scope and the `STRATA_SM61_PERF=0` escape hatch
+
+The built-in `STRATA_SM61_PERF=1` profile (33 switches, auto-enabled on `sm_61`), `STRATA_POOL_SPIN_US=200000` and the aggressive adaptive-swap settings (`--adapt-every 1 --adapt-swaps 384`) were tuned and measured on **single-GPU `sm_61`, RAM-resident (>=32-64 GB RAM), >=6-core native Linux** hosts. The headline numbers apply to that topology.
+
+On **4-core CPUs, WSL2, disk-streaming (model larger than the RAM cap), or multi-GPU split** setups, those defaults can regress. A 200 ms pool spin can starve a 4-core CPU, and aggressive prefill and swap behaviour can slow down under disk streaming or a 2-GPU split. For these hosts, set `STRATA_SM61_PERF=0` and keep only the 6 pure-GPU decode flags. They avoid CPU-pool and host-memory pressure and still gave +12-21% decode:
+
+```
+STRATA_SM61_PERF=0
+STRATA_KQ_KQUANT_DP4A=1
+STRATA_GR_DP4A_SM61=1
+STRATA_CVEC_VEC4=1
+STRATA_WAIT_BACKOFF_SM61=1
+STRATA_SKIP_DEAD_PCIE_WAIT=1
+STRATA_FUSE_WAIT=2
+```
+
+Also leave `STRATA_POOL_SPIN_US` at its default and drop `--adapt-every 1 --adapt-swaps 384` on those hosts. `--prefill auto:N` only sets an **upper cap** on the prefill chunk. To force smaller chunks, pass an explicit `--prefill 4096` or `--prefill 6144`.
+
+#### Memory-bandwidth roofline (Qwen4-35B-A3B IQ4_XS)
+
+Roughly 1.6 GB of weights are active per token, and about 0.42 GB of cold experts are fetched per verify window. Once the GPU kernels are saturated, throughput is bound by the slowest memory or storage tier feeding them, not by kernel patches:
+
+| Tier | Bandwidth | Time |
+|---|---:|---:|
+| GTX 1080 Ti VRAM (GDDR5X) | 484 GB/s | ~3.3 ms/token (theoretical) |
+| GTX 1070 VRAM (GDDR5) | 256 GB/s | ~6.3 ms/token (theoretical) |
+| Dual-channel DDR4-3200 | ~40 GB/s | ~10.5 ms per 0.42 GB cold-expert batch |
+| Dual-channel DDR3-1600 | ~15-20 GB/s | ~21-28 ms per 0.42 GB cold-expert batch |
+| WSL2 / NVMe disk streaming (model exceeds RAM cap) | ~2-4 GB/s | ~100-200 ms per 0.42 GB batch |
+
+On a DDR3 or disk-streaming host, the cold-expert fetch alone can exceed the whole GPU window, so expect much smaller gains there than the DDR4 numbers above.
+
 ### Native Hardware Roofline Reached (DDR4-3200 + 11 GiB GDDR5X)
 
 Single-request (`--batch 1`) Qwen4-35B-A3B IQ4_XS + MTP on a GTX 1080 Ti (11 GiB) + Ryzen 9 3900X (single-CCD `CPUAffinity=0-6`, 6 workers) + dual-channel DDR4-3200 has reached the native hardware bandwidth ceiling.
@@ -242,7 +289,7 @@ cd strata-qwen4
 git checkout 781d7d5   # base this port was built on
 git apply ../sm_61-Strata-Special-Kernels/sm61/patches/strata-sm61-port.patch
 git apply ../sm_61-Strata-Special-Kernels/sm61/patches/strata-iqtypes-sm61.patch   # GSQ-RCO IQ types (below)
-git apply ../sm_61-Strata-Special-Kernels/sm61/patches/strata-sm61-turbo-opt.patch # optional: sm_61 DP4A Turbo optimizations
+git apply ../sm_61-Strata-Special-Kernels/sm61/patches/strata-sm61-turbo-opt.patch # optional build; required by the turbo/multiagent/uncensored/swift configs in sm61/run/
 ```
 
 **3. Build for sm_61 (pick ONE):**
