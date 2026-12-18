@@ -258,6 +258,14 @@ Keeping the stock 175 W power limit while applying a **+1000 MHz NVML memory off
 - [`sm61/run/nvidia-oc-sm61.py`](sm61/run/nvidia-oc-sm61.py): headless NVML (ctypes) offset tool, no X11/`nvidia-settings`; verifies the applied offsets and exits non-zero on error.
 - [`sm61/run/nvidia-powerlimit-sm61.service.example`](sm61/run/nvidia-powerlimit-sm61.service.example): systemd oneshot (`nvidia-smi -pm 1`, `-pl 175`, then the script) so the tuning persists across reboots.
 
+### Community validation: 16 GB Pascal (Quadro P5000 Mobile, 2048 cores, 16 GB GDDR5, 64 GB RAM)
+
+Reported in [issue #17](../../issues/17) by `sharzad-dm`; not measured by the maintainers.
+
+- **Turbo patch validated:** **+51.8% decode / +21.7% prefill** over a stock build, with bit-exact SHA-256 greedy-output parity against stock.
+- **On 16 GB, prefer `UD-IQ4_XS` over `IQ3_XXS` (better quality and faster):** `IQ4_XS` reached a **98.0-99.4%** resident expert cache hit rate (only 0.8-2.0% PCIe spills), **+21.6% prefill** (453.3 -> 551.3 tok/s at 4K), **+5.1% decode** (55.8 -> 58.7 tok/s on a 256-token bench) and ~120 tok/s decode peaks in everyday use. Once nearly all experts stay VRAM-resident, 4-bit `IQ4_XS` has lighter bit-unpacking/dequant overhead on Pascal than 3-bit `IQ3_XXS`.
+- **Drafting/swap scoping for mobile or lower-core-count `sm_61` GPUs:** on this 2048-core, mobile-TDP card, `--spec 8 --spec-min-p 0.05` with `--adapt-every 1 --adapt-swaps 384` showed no gain over `--spec 3 --spec-min-p 0.5` on `IQ3_XXS` (55.8 vs 55.6 tok/s, within noise). Aggressive expert swapping is unnecessary when the VRAM cache hit rate is already 98-99%.
+
 ## Get started
 
 You need: Linux, a driver new enough for CUDA 12.8 (570.26 or newer; tested on 580.178.04),

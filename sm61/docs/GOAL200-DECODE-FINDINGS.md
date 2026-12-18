@@ -97,6 +97,8 @@ Profiling `s3_5_spec8_full` during decode with `nsys profile --trace=cuda,osrt -
 ### Hardware Scope of These Defaults
 Sweeps 5-8 ran on single-GPU `sm_61`, RAM-resident, 6-worker native Linux hosts. `STRATA_SM61_PERF=1`, `STRATA_POOL_SPIN_US=200000` and `--adapt-every 1 --adapt-swaps 384` are not validated for 4-core CPUs, WSL2, disk streaming or multi-GPU split. There, set `STRATA_SM61_PERF=0` and keep the 6 pure-GPU decode flags (`STRATA_KQ_KQUANT_DP4A`, `STRATA_GR_DP4A_SM61`, `STRATA_CVEC_VEC4`, `STRATA_WAIT_BACKOFF_SM61`, `STRATA_SKIP_DEAD_PCIE_WAIT`, `STRATA_FUSE_WAIT=2`). See the README for the config/patch table and the bandwidth roofline (VRAM 484/256 GB/s, DDR4-3200 ~40 GB/s, DDR3-1600 ~15-20 GB/s, disk ~2-4 GB/s).
 
+Community cross-check (16 GB Quadro P5000 Mobile, 2048 cores, issue #17): `--spec 8 --spec-min-p 0.05` + `--adapt-every 1 --adapt-swaps 384` gave no gain over `--spec 3 --spec-min-p 0.5` on `IQ3_XXS` (55.8 vs 55.6 tok/s). With 98-99% VRAM expert cache hits, swapping is unnecessary, and `UD-IQ4_XS` beat `IQ3_XXS` (+21.6% prefill, +5.1% decode). See the README "Community validation" section.
+
 ### Confirmed Regressions & Hard Limits (Do Not Enable)
 - **Wave 5B `A=4` non-EX accumulator (`iq_avx2_rows.inl`) & 3rd cacheline prefetch (`+pf+128`):** Reverted — caused ~15–20 tok/s regression on Zen 2 AVX2 due to YMM register pressure and prefetcher throttling.
 - **All 12 cores (`0-11`, `11` workers):** Dropped to `87.8 / 93.5 tok/s` due to cross-CCD Infinity Fabric contention (confirmed `5–6` workers pinned to `0-5` / `0-6` is optimal).
